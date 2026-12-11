@@ -16,6 +16,15 @@ public class PlayerMovement : MonoBehaviour
     public float stepInterval = 0.35f;
     private float stepTimer = 0f;
 
+    [Header("Throwable Item")]
+    [SerializeField] private ThrowableItem heldItem;
+    [SerializeField] private Transform throwView;
+    [SerializeField] private Vector3 handOffset = new Vector3(0.16f, -0.12f, 0.43f);
+    [SerializeField, Min(0.1f)] private float throwSpeed = 10f;
+    [SerializeField, Min(0.1f)] private float throwCooldown = 3f;
+    private float? reloadAt;
+    private PlayerEquipment equipment;
+
     [Header("Ground Check")]
     public Transform groundCheck;
     public float groundDistance = 0.2f;
@@ -31,6 +40,12 @@ public class PlayerMovement : MonoBehaviour
     void Start()
     {
         controller = GetComponent<CharacterController>();
+        equipment = GetComponent<PlayerEquipment>();
+
+        if (heldItem != null && throwView != null)
+        {
+            heldItem.Hold(throwView, handOffset);
+        }
     }
 
     void Update()
@@ -113,6 +128,37 @@ public class PlayerMovement : MonoBehaviour
         }
 
         controller.Move(velocity * Time.deltaTime);
+    }
+
+    void LateUpdate()
+    {
+        if (heldItem == null || throwView == null)
+        {
+            return;
+        }
+
+        if (reloadAt is float readyAt)
+        {
+            if (Time.time < readyAt)
+            {
+                return;
+            }
+
+            heldItem.Hold(throwView, handOffset);
+            reloadAt = null;
+        }
+
+        bool cubeSelected = equipment == null || !equipment.KnifeEquipped;
+        if (heldItem.gameObject.activeSelf != cubeSelected)
+        {
+            heldItem.gameObject.SetActive(cubeSelected);
+        }
+
+        if (cubeSelected && Mouse.current?.rightButton.wasPressedThisFrame == true)
+        {
+            heldItem.Throw(throwView.forward * throwSpeed, GetComponents<Collider>());
+            reloadAt = Time.time + throwCooldown;
+        }
     }
 
     void EmitNoise(Vector3 sourcePosition, float radius, string noiseType)

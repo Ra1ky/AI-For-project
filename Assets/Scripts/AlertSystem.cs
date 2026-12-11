@@ -5,6 +5,8 @@ public static class AlertSystem
 {
     private static List<GuardAI> registeredGuards = new List<GuardAI>();
 
+    internal static IReadOnlyList<GuardAI> ActiveGuards => registeredGuards;
+
     public static void RegisterGuard(GuardAI guard)
     {
         if (!registeredGuards.Contains(guard))

@@ -8,7 +8,8 @@ public enum GuardState
     Patrol,
     Investigating,
     Greeting,
-    Combat
+    Combat,
+    Defeated
 }
 
 public class GuardAI : MonoBehaviour
@@ -59,7 +60,19 @@ public class GuardAI : MonoBehaviour
     private bool isSearchingAtPoint = false;
 
 
-    void OnEnable() => AlertSystem.RegisterGuard(this);
+    internal bool CanBeTakenDown => isActiveAndEnabled &&
+        currentState != GuardState.Combat && currentState != GuardState.Defeated;
+
+    void OnEnable()
+    {
+        if (currentState == GuardState.Defeated)
+        {
+            enabled = false;
+            return;
+        }
+
+        AlertSystem.RegisterGuard(this);
+    }
     void OnDisable() => AlertSystem.UnregisterGuard(this);
 
     void Start()
@@ -316,6 +329,8 @@ public class GuardAI : MonoBehaviour
 
     public void OnHearNoise(Vector3 noisePosition)
     {
+        if (currentState == GuardState.Defeated) return;
+
         Debug.Log($"[NOISE HEARD] {gameObject.name} heard noise at: {noisePosition}");
         if (currentState == GuardState.Patrol || currentState == GuardState.Investigating)
         {
@@ -334,7 +349,7 @@ public class GuardAI : MonoBehaviour
 
     public void ReceiveGlobalAlert(Vector3 dangerPosition)
     {
-        if (currentState != GuardState.Combat)
+        if (currentState != GuardState.Combat && currentState != GuardState.Defeated)
         {
             currentState = GuardState.Combat;
             detectionLevel = 100f;
@@ -388,15 +403,67 @@ public class GuardAI : MonoBehaviour
 
         yield return new WaitForSeconds(2.5f);
 
-        agent.isStopped = false;
-        partner.agent.isStopped = false;
-
-        currentState = GuardState.Patrol;
-        partner.currentState = GuardState.Patrol;
+        EndGreeting();
+        if (partner != null) partner.EndGreeting();
 
         yield return new WaitForSeconds(10f);
         isGreeting = false;
-        partner.isGreeting = false;
+        if (partner != null) partner.isGreeting = false;
+    }
+
+    void EndGreeting()
+    {
+        if (currentState == GuardState.Defeated) return;
+
+        agent.isStopped = false;
+        currentState = GuardState.Patrol;
+    }
+
+    internal void TakeDown(float fallDelay)
+    {
+        if (!CanBeTakenDown) return;
+
+        currentState = GuardState.Defeated;
+        detectionLevel = 0f;
+        if (agent != null) agent.enabled = false;
+        if (detectionCanvas != null) detectionCanvas.gameObject.SetActive(false);
+
+        foreach (Collider shape in GetComponentsInChildren<Collider>())
+        {
+            shape.enabled = false;
+        }
+
+        StartCoroutine(FallOver(fallDelay));
+        enabled = false;
+    }
+
+    IEnumerator FallOver(float delay)
+    {
+        if (delay > 0f) yield return new WaitForSeconds(delay);
+
+        const float duration = 0.45f;
+        Vector3 startPosition = transform.position;
+        Vector3 endPosition = startPosition;
+        Quaternion startRotation = transform.rotation;
+        Quaternion endRotation = startRotation * Quaternion.Euler(0f, 0f, 90f);
+
+        if (meshRenderer != null)
+        {
+            float fallenHalfHeight = meshRenderer.localBounds.extents.x * Mathf.Abs(transform.lossyScale.x);
+            endPosition.y = meshRenderer.bounds.min.y + fallenHalfHeight;
+            meshRenderer.material.color = Color.gray;
+        }
+
+        for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
+        {
+            float progress = Mathf.SmoothStep(0f, 1f, elapsed / duration);
+            transform.SetPositionAndRotation(
+                Vector3.Lerp(startPosition, endPosition, progress),
+                Quaternion.Slerp(startRotation, endRotation, progress));
+            yield return null;
+        }
+
+        transform.SetPositionAndRotation(endPosition, endRotation);
     }
 
     void GoToNextWaypoint()
